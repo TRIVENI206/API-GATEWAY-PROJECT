@@ -1,0 +1,96 @@
+# HOW TO RUN:
+#
+# 1. Create a .env file in the project root with:
+#    JWT_SECRET=your_secret_here
+#    API_KEY=your_api_key_here
+#
+# 2. Start everything:
+#    docker-compose up --build
+#
+# 3. Test the gateway:
+#    curl http://localhost:3000/users -H "x-api-key: your_api_key_here"
+#
+# 4. Check metrics:
+#    curl http://localhost:9000/admin/metrics
+#
+# 5. Check circuit breaker state:
+#    curl http://localhost:9000/admin/circuit-state
+#
+# 6. Trip the circuit breaker (call /error 3+ times):
+#    curl http://localhost:3000/users/error -H "x-api-key: your_api_key_here"
+#
+# 7. Stop everything:
+#    docker-compose down
+
+version: '3.8'
+
+services:
+  gateway:
+    build: .
+    container_name: api-gateway
+    ports:
+      - "3000:3000"
+      - "9000:9000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - PORT=3000
+      - ADMIN_PORT=9000
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=${JWT_SECRET}
+      - API_KEY=${API_KEY}
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - gateway-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: gateway-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - gateway-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mock-users:
+    image: node:18-alpine
+    container_name: mock-users
+    working_dir: /app
+    volumes:
+      - ./examples/mock-upstream:/app
+    command: sh -c "npm install --prefix /app && node /app/server.js"
+    environment:
+      - PORT=3001
+    ports:
+      - "3001:3001"
+    networks:
+      - gateway-network
+    restart: unless-stopped
+
+  mock-products:
+    image: node:18-alpine
+    container_name: mock-products
+    working_dir: /app
+    volumes:
+      - ./examples/mock-upstream:/app
+    command: sh -c "npm install --prefix /app && node /app/server.js"
+    environment:
+      - PORT=3002
+    ports:
+      - "3002:3002"
+    networks:
+      - gateway-network
+    restart: unless-stopped
+
+networks:
+  gateway-network:
+    driver: bridge

@@ -1,0 +1,34 @@
+routes:
+  - path: /users
+    upstreams:
+      - http://mock-users:3001
+      - http://mock-products:3002
+    strategy: round-robin
+    plugins:
+      - name: logger
+      - name: circuitBreaker
+        config:
+          threshold: 3
+          timeout: 20
+      - name: auth
+        config:
+          type: jwt
+      - name: rateLimiter
+        config:
+          limit: 10
+          window: 60
+      - name: cache
+        config:
+          ttl: 30
+
+  - path: /products
+    upstreams:
+      - http://mock-users:3001
+      - http://mock-products:3002
+    strategy: least-connections
+    plugins:
+      - name: logger
+      - name: rateLimiter
+        config:
+          limit: 50
+          window: 60
